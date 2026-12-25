@@ -49,7 +49,9 @@
     <h2>Teste de detecção facial</h2>
 
     <p id="resultado">Aguardando...</p>
+    <p id="leituras">Leituras: 0/10</p>
 
+    <p id="historico">Aguardando as estimativas...</p>
     <div class="area-camera">
         <video id="camera" autoplay muted playsinline></video>
     </div>
@@ -69,17 +71,21 @@
         let fluxoCamera = null;
         let canvas = null;
         let temporizador = null;
+        const QUANTIDADE_LEITURAS = 10;
+        const IDADE_REFERENCIA = 22;
+
+        let leiturasIdade = [];
+        let coletaConcluida = false;
 
 
         async function detectarRosto() {
 
-            if (!fluxoCamera || camera.readyState < 2) {
+            if (!fluxoCamera || camera.readyState < 2 || coletaConcluida) {
                 return;
             }
 
             try {
 
-                // Detecta os rostos e estima a idade
                 const deteccoes = await faceapi.detectAllFaces(
                     camera,
                     new faceapi.TinyFaceDetectorOptions({
@@ -88,8 +94,7 @@
                     })
                 ).withAgeAndGender();
 
-                // Verifica se a câmera continua ligada
-                if (!fluxoCamera) {
+                if (!fluxoCamera || coletaConcluida) {
                     return;
                 }
 
@@ -110,54 +115,98 @@
 
                 contexto.clearRect(0, 0, canvas.width, canvas.height);
 
-                // Desenha os retângulos ao redor dos rostos
                 faceapi.draw.drawDetections(
                     canvas,
                     deteccoesAjustadas
                 );
 
-                if (deteccoesAjustadas.length > 0) {
-
-                    resultado.textContent = "Rosto detectado!";
-
-                    // Exibe a idade estimada de cada rosto
-                    deteccoesAjustadas.forEach(item => {
-
-                        const idade = Math.round(item.age);
-                        const caixa = item.detection.box;
-
-                        const texto = "Idade estimada: " + idade + " anos";
-
-                        contexto.font = "bold 16px Arial";
-
-                        const larguraTexto = contexto.measureText(texto).width;
-
-                        contexto.fillStyle = "rgba(0, 0, 0, 0.8)";
-
-                        contexto.fillRect(
-                            caixa.x,
-                            Math.max(0, caixa.y - 28),
-                            larguraTexto + 12,
-                            25
-                        );
-
-                        contexto.fillStyle = "#ffffff";
-
-                        contexto.fillText(
-                            texto,
-                            caixa.x + 6,
-                            Math.max(18, caixa.y - 10)
-                        );
-
-                    });
-
-                } else {
+                if (deteccoesAjustadas.length === 0) {
 
                     resultado.textContent = "Nenhum rosto detectado.";
 
+                } else if (deteccoesAjustadas.length > 1) {
+
+                    resultado.textContent =
+                        "Mantenha apenas um rosto diante da câmera.";
+
+                } else {
+
+                    resultado.textContent = "Rosto detectado!";
+
+                    const item = deteccoesAjustadas[0];
+
+                    const idade = Math.round(item.age);
+                    const caixa = item.detection.box;
+
+                    const texto = "Idade estimada: " + idade + " anos";
+
+                    contexto.font = "bold 16px Arial";
+
+                    const larguraTexto = contexto.measureText(texto).width;
+
+                    contexto.fillStyle = "rgba(0, 0, 0, 0.8)";
+
+                    contexto.fillRect(
+                        caixa.x,
+                        Math.max(0, caixa.y - 28),
+                        larguraTexto + 12,
+                        25
+                    );
+
+                    contexto.fillStyle = "#ffffff";
+
+                    contexto.fillText(
+                        texto,
+                        caixa.x + 6,
+                        Math.max(18, caixa.y - 10)
+                    );
+
+                    // Registra uma leitura
+                    leiturasIdade.push(deteccoes[0].age);
+
+                    document.getElementById("leituras").textContent =
+                        "Leituras: " + leiturasIdade.length +
+                        "/" + QUANTIDADE_LEITURAS;
+
+                    document.getElementById("historico").textContent =
+                        "Estimativas: " +
+                        leiturasIdade.map(valor => Math.round(valor)).join(" | ");
+
+                    // Verifica se completou as dez leituras
+                    if (leiturasIdade.length >= QUANTIDADE_LEITURAS) {
+
+                        coletaConcluida = true;
+
+                        const soma = leiturasIdade.reduce(
+                            (total, valor) => total + valor,
+                            0
+                        );
+
+                        const media = soma / leiturasIdade.length;
+
+                        const mediaArredondada = Math.round(media);
+
+                        resultado.textContent =
+                            "Média final: " + media.toFixed(1) + " anos.";
+
+                        if (mediaArredondada >= IDADE_REFERENCIA) {
+
+                            resultado.textContent +=
+                                " Resultado demonstrativo: atingiu o parâmetro de " +
+                                IDADE_REFERENCIA + " anos.";
+
+                        } else {
+
+                            resultado.textContent +=
+                                " Resultado demonstrativo: abaixo do parâmetro de " +
+                                IDADE_REFERENCIA + " anos.";
+
+                        }
+
+                        return;
+                    }
                 }
 
-                // Aguarda meio segundo antes da próxima análise
                 temporizador = setTimeout(detectarRosto, 500);
 
             } catch (erro) {
@@ -170,10 +219,18 @@
         }
 
 
+
         document.getElementById("iniciar").addEventListener("click", async () => {
 
             try {
+                leiturasIdade = [];
+                coletaConcluida = false;
 
+                document.getElementById("leituras").textContent = "Leituras: 0/10";
+
+                document.getElementById("historico").textContent =
+                    "Aguardando as estimativas...";
+                    
                 document.getElementById("iniciar").disabled = true;
 
                 resultado.textContent = "Carregando modelos...";
