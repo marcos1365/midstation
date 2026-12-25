@@ -1,0 +1,77 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <title>Teste da câmera - Meacompanhe</title>
+</head>
+<body>
+
+    <h2>Teste da câmera</h2>
+
+    <p id="resultado">Aguardando...</p>
+
+    <video
+        id="camera"
+        width="480"
+        height="360"
+        autoplay
+        muted
+        playsinline
+    ></video>
+
+    <br><br>
+
+    <button id="iniciar">Iniciar câmera</button>
+    <button id="parar" disabled>Desligar câmera</button>
+
+    <script>
+        const camera = document.getElementById("camera");
+        const resultado = document.getElementById("resultado");
+
+        let fluxoCamera = null;
+
+        document.getElementById("iniciar").addEventListener("click", async () => {
+
+            try {
+
+                fluxoCamera = await navigator.mediaDevices.getUserMedia({
+                    video: true
+                });
+
+                camera.srcObject = fluxoCamera;
+
+                resultado.textContent = "Câmera iniciada com sucesso!";
+
+                document.getElementById("iniciar").disabled = true;
+                document.getElementById("parar").disabled = false;
+
+            } catch (erro) {
+
+                resultado.textContent = "Não foi possível acessar a câmera.";
+
+                console.error(erro);
+            }
+
+        });
+
+        document.getElementById("parar").addEventListener("click", () => {
+
+            if (fluxoCamera) {
+
+                fluxoCamera.getTracks().forEach(track => track.stop());
+
+                camera.srcObject = null;
+                fluxoCamera = null;
+
+                resultado.textContent = "Câmera desligada.";
+
+                document.getElementById("iniciar").disabled = false;
+                document.getElementById("parar").disabled = true;
+            }
+
+        });
+    </script>
+
+</body>
+</html>
