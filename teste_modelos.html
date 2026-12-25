@@ -2,6 +2,7 @@
 
 <!DOCTYPE html>
 <html lang="pt-BR">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -50,12 +51,7 @@
     <p id="resultado">Aguardando...</p>
 
     <div class="area-camera">
-        <video
-            id="camera"
-            autoplay
-            muted
-            playsinline
-        ></video>
+        <video id="camera" autoplay muted playsinline></video>
     </div>
 
     <br>
@@ -72,7 +68,8 @@
 
         let fluxoCamera = null;
         let canvas = null;
-        let quadroAnimacao = null;
+        let temporizador = null;
+
 
         async function detectarRosto() {
 
@@ -80,43 +77,98 @@
                 return;
             }
 
-            const deteccoes = await faceapi.detectAllFaces(
-                camera,
-                new faceapi.TinyFaceDetectorOptions({
-                    inputSize: 320,
-                    scoreThreshold: 0.5
-                })
-            );
+            try {
 
-            const tamanho = {
-                width: camera.videoWidth,
-                height: camera.videoHeight
-            };
+                // Detecta os rostos e estima a idade
+                const deteccoes = await faceapi.detectAllFaces(
+                    camera,
+                    new faceapi.TinyFaceDetectorOptions({
+                        inputSize: 320,
+                        scoreThreshold: 0.5
+                    })
+                ).withAgeAndGender();
 
-            const deteccoesAjustadas = faceapi.resizeResults(
-                deteccoes,
-                tamanho
-            );
+                // Verifica se a câmera continua ligada
+                if (!fluxoCamera) {
+                    return;
+                }
 
-            canvas.width = tamanho.width;
-            canvas.height = tamanho.height;
+                const tamanho = {
+                    width: camera.videoWidth,
+                    height: camera.videoHeight
+                };
 
-            const contexto = canvas.getContext("2d");
-            contexto.clearRect(0, 0, canvas.width, canvas.height);
+                const deteccoesAjustadas = faceapi.resizeResults(
+                    deteccoes,
+                    tamanho
+                );
 
-            faceapi.draw.drawDetections(
-                canvas,
-                deteccoesAjustadas
-            );
+                canvas.width = tamanho.width;
+                canvas.height = tamanho.height;
 
-            if (deteccoes.length > 0) {
-                resultado.textContent = "Rosto detectado!";
-            } else {
-                resultado.textContent = "Nenhum rosto detectado.";
+                const contexto = canvas.getContext("2d");
+
+                contexto.clearRect(0, 0, canvas.width, canvas.height);
+
+                // Desenha os retângulos ao redor dos rostos
+                faceapi.draw.drawDetections(
+                    canvas,
+                    deteccoesAjustadas
+                );
+
+                if (deteccoesAjustadas.length > 0) {
+
+                    resultado.textContent = "Rosto detectado!";
+
+                    // Exibe a idade estimada de cada rosto
+                    deteccoesAjustadas.forEach(item => {
+
+                        const idade = Math.round(item.age);
+                        const caixa = item.detection.box;
+
+                        const texto = "Idade estimada: " + idade + " anos";
+
+                        contexto.font = "bold 16px Arial";
+
+                        const larguraTexto = contexto.measureText(texto).width;
+
+                        contexto.fillStyle = "rgba(0, 0, 0, 0.8)";
+
+                        contexto.fillRect(
+                            caixa.x,
+                            Math.max(0, caixa.y - 28),
+                            larguraTexto + 12,
+                            25
+                        );
+
+                        contexto.fillStyle = "#ffffff";
+
+                        contexto.fillText(
+                            texto,
+                            caixa.x + 6,
+                            Math.max(18, caixa.y - 10)
+                        );
+
+                    });
+
+                } else {
+
+                    resultado.textContent = "Nenhum rosto detectado.";
+
+                }
+
+                // Aguarda meio segundo antes da próxima análise
+                temporizador = setTimeout(detectarRosto, 500);
+
+            } catch (erro) {
+
+                resultado.textContent = "Erro durante a análise facial.";
+
+                console.error(erro);
+
             }
-
-            quadroAnimacao = requestAnimationFrame(detectarRosto);
         }
+
 
         document.getElementById("iniciar").addEventListener("click", async () => {
 
@@ -181,9 +233,9 @@
 
         document.getElementById("parar").addEventListener("click", () => {
 
-            if (quadroAnimacao !== null) {
-                cancelAnimationFrame(quadroAnimacao);
-                quadroAnimacao = null;
+            if (temporizador !== null) {
+                clearTimeout(temporizador);
+                temporizador = null;
             }
 
             if (fluxoCamera) {
@@ -208,4 +260,5 @@
     </script>
 
 </body>
+
 </html>
