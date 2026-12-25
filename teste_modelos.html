@@ -1,76 +1,210 @@
 
+
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <title>Teste da câmera - Meacompanhe</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Teste de detecção facial - Meacompanhe</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            padding: 15px;
+        }
+
+        .area-camera {
+            position: relative;
+            width: 100%;
+            max-width: 480px;
+            margin: 20px auto;
+        }
+
+        video {
+            display: block;
+            width: 100%;
+            height: auto;
+        }
+
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        button {
+            padding: 12px 20px;
+            margin: 5px;
+            cursor: pointer;
+        }
+    </style>
 </head>
+
 <body>
 
-    <h2>Teste da câmera</h2>
+    <h2>Teste de detecção facial</h2>
 
     <p id="resultado">Aguardando...</p>
 
-    <video
-        id="camera"
-        width="480"
-        height="360"
-        autoplay
-        muted
-        playsinline
-    ></video>
+    <div class="area-camera">
+        <video
+            id="camera"
+            autoplay
+            muted
+            playsinline
+        ></video>
+    </div>
 
-    <br><br>
+    <br>
 
     <button id="iniciar">Iniciar câmera</button>
     <button id="parar" disabled>Desligar câmera</button>
 
+    <script src="./js/face-api.min.js"></script>
+
     <script>
         const camera = document.getElementById("camera");
         const resultado = document.getElementById("resultado");
+        const areaCamera = document.querySelector(".area-camera");
 
         let fluxoCamera = null;
+        let canvas = null;
+        let quadroAnimacao = null;
+
+        async function detectarRosto() {
+
+            if (!fluxoCamera || camera.readyState < 2) {
+                return;
+            }
+
+            const deteccoes = await faceapi.detectAllFaces(
+                camera,
+                new faceapi.TinyFaceDetectorOptions({
+                    inputSize: 320,
+                    scoreThreshold: 0.5
+                })
+            );
+
+            const tamanho = {
+                width: camera.videoWidth,
+                height: camera.videoHeight
+            };
+
+            const deteccoesAjustadas = faceapi.resizeResults(
+                deteccoes,
+                tamanho
+            );
+
+            canvas.width = tamanho.width;
+            canvas.height = tamanho.height;
+
+            const contexto = canvas.getContext("2d");
+            contexto.clearRect(0, 0, canvas.width, canvas.height);
+
+            faceapi.draw.drawDetections(
+                canvas,
+                deteccoesAjustadas
+            );
+
+            if (deteccoes.length > 0) {
+                resultado.textContent = "Rosto detectado!";
+            } else {
+                resultado.textContent = "Nenhum rosto detectado.";
+            }
+
+            quadroAnimacao = requestAnimationFrame(detectarRosto);
+        }
 
         document.getElementById("iniciar").addEventListener("click", async () => {
 
             try {
 
+                document.getElementById("iniciar").disabled = true;
+
+                resultado.textContent = "Carregando modelos...";
+
+                await faceapi.nets.tinyFaceDetector.loadFromUri(
+                    "./modelos/idade"
+                );
+
+                await faceapi.nets.ageGenderNet.loadFromUri(
+                    "./modelos/idade"
+                );
+
+                resultado.textContent = "Aguardando autorização da câmera...";
+
                 fluxoCamera = await navigator.mediaDevices.getUserMedia({
-                    video: true
+                    video: {
+                        facingMode: "user"
+                    },
+                    audio: false
                 });
 
                 camera.srcObject = fluxoCamera;
 
-                resultado.textContent = "Câmera iniciada com sucesso!";
+                await new Promise(resolve => {
+                    camera.onloadedmetadata = resolve;
+                });
 
-                document.getElementById("iniciar").disabled = true;
+                await camera.play();
+
+                canvas = document.createElement("canvas");
+                areaCamera.appendChild(canvas);
+
                 document.getElementById("parar").disabled = false;
+
+                resultado.textContent = "Procurando rosto...";
+
+                detectarRosto();
 
             } catch (erro) {
 
-                resultado.textContent = "Não foi possível acessar a câmera.";
+                resultado.textContent =
+                    "Não foi possível iniciar o teste. Verifique o console.";
 
                 console.error(erro);
+
+                if (fluxoCamera) {
+                    fluxoCamera.getTracks().forEach(track => track.stop());
+                    fluxoCamera = null;
+                }
+
+                camera.srcObject = null;
+
+                document.getElementById("iniciar").disabled = false;
             }
 
         });
 
         document.getElementById("parar").addEventListener("click", () => {
 
-            if (fluxoCamera) {
-
-                fluxoCamera.getTracks().forEach(track => track.stop());
-
-                camera.srcObject = null;
-                fluxoCamera = null;
-
-                resultado.textContent = "Câmera desligada.";
-
-                document.getElementById("iniciar").disabled = false;
-                document.getElementById("parar").disabled = true;
+            if (quadroAnimacao !== null) {
+                cancelAnimationFrame(quadroAnimacao);
+                quadroAnimacao = null;
             }
 
+            if (fluxoCamera) {
+                fluxoCamera.getTracks().forEach(track => track.stop());
+                fluxoCamera = null;
+            }
+
+            camera.srcObject = null;
+
+            if (canvas) {
+                canvas.remove();
+                canvas = null;
+            }
+
+            resultado.textContent = "Câmera desligada.";
+
+            document.getElementById("iniciar").disabled = false;
+            document.getElementById("parar").disabled = true;
+
         });
+
     </script>
 
 </body>
