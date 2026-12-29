@@ -1,1 +1,334 @@
 
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Verificação automática - Meacompanhe</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            padding: 15px;
+            background: #121212;
+            color: #eee;
+        }
+
+        .area-camera {
+            position: relative;
+            width: 100%;
+            max-width: 480px;
+            margin: 20px auto;
+            overflow: hidden;
+            border-radius: 10px;
+        }
+
+        video {
+            display: block;
+            width: 100%;
+            height: auto;
+        }
+
+        button {
+            padding: 12px 20px;
+            margin: 5px;
+            cursor: pointer;
+            border: none;
+            border-radius: 5px;
+            background: #e53935;
+            color: white;
+            font-size: 15px;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        #resultado {
+            margin: 20px auto;
+            max-width: 480px;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h2>Verificação automática de idade</h2>
+
+    <p>
+        Posicione seu rosto diante da câmera e mantenha-o visível
+        durante a análise.
+    </p>
+
+    <div class="area-camera">
+
+        <video id="camera" autoplay muted playsinline></video>
+
+    </div>
+
+    <p id="resultado">
+        Clique no botão abaixo para iniciar.
+    </p>
+
+    <p id="leituras">Leituras: 0/10</p>
+
+    <button id="iniciar">Iniciar verificação</button>
+
+    <button id="parar" disabled>Cancelar</button>
+
+    <script src="./js/face-api.min.js"></script>
+
+    <script>
+
+        const camera = document.getElementById("camera");
+        const resultado = document.getElementById("resultado");
+        const leiturasElemento = document.getElementById("leituras");
+        const botaoIniciar = document.getElementById("iniciar");
+        const botaoParar = document.getElementById("parar");
+
+        const QUANTIDADE_LEITURAS = 10;
+        const INTERVALO_LEITURAS = 500;
+        const IDADE_REFERENCIA = 22;
+
+        let fluxoCamera = null;
+        let temporizador = null;
+        let leiturasIdade = [];
+        let coletaConcluida = false;
+        let analiseEmAndamento = false;
+        let operacaoAtual = 0;
+
+        async function desligarCamera() {
+
+            if (temporizador !== null) {
+                clearTimeout(temporizador);
+                temporizador = null;
+            }
+
+            if (fluxoCamera) {
+                fluxoCamera.getTracks().forEach(track => track.stop());
+                fluxoCamera = null;
+            }
+
+            camera.srcObject = null;
+
+            analiseEmAndamento = false;
+
+            botaoParar.disabled = true;
+            botaoIniciar.disabled = false;
+        }
+
+        async function detectarRosto(operacao) {
+
+            if (
+                !fluxoCamera ||
+                coletaConcluida ||
+                operacao !== operacaoAtual
+            ) {
+                return;
+            }
+
+            if (camera.readyState < 2) {
+                temporizador = setTimeout(
+                    () => detectarRosto(operacao),
+                    INTERVALO_LEITURAS
+                );
+
+                return;
+            }
+
+            if (analiseEmAndamento) {
+                return;
+            }
+
+            analiseEmAndamento = true;
+
+            try {
+
+                const deteccoes = await faceapi.detectAllFaces(
+                    camera,
+                    new faceapi.TinyFaceDetectorOptions({
+                        inputSize: 320,
+                        scoreThreshold: 0.5
+                    })
+                ).withAgeAndGender();
+
+                if (
+                    !fluxoCamera ||
+                    operacao !== operacaoAtual ||
+                    coletaConcluida
+                ) {
+                    return;
+                }
+
+                if (deteccoes.length === 0) {
+
+                    resultado.textContent = "Nenhum rosto detectado. Posicione-se diante da câmera.";
+
+                } else if (deteccoes.length > 1) {
+
+                    resultado.textContent = "Mais de um rosto detectado. Mantenha apenas um rosto diante da câmera.";
+
+                } else {
+
+                    leiturasIdade.push(deteccoes[0].age);
+
+                    leiturasElemento.textContent =
+                        "Leituras: " + leiturasIdade.length +
+                        "/" + QUANTIDADE_LEITURAS;
+
+                    resultado.textContent = "Analisando...";
+
+                    if (leiturasIdade.length >= QUANTIDADE_LEITURAS) {
+
+                        coletaConcluida = true;
+
+                        const soma = leiturasIdade.reduce(
+                            (total, valor) => total + valor,
+                            0
+                        );
+
+                        const media = soma / leiturasIdade.length;
+
+                        const mediaArredondada = Math.round(media);
+
+                        await desligarCamera();
+
+                        if (mediaArredondada >= IDADE_REFERENCIA) {
+
+                            resultado.textContent =
+                                "Análise automática concluída. Resultado experimental: atingiu o parâmetro de idade estabelecido.";
+
+                        } else {
+
+                            resultado.textContent =
+                                "Análise automática concluída. Resultado experimental: abaixo do parâmetro de idade estabelecido.";
+
+                        }
+
+                        return;
+                    }
+                }
+
+            } catch (erro) {
+
+                console.error(erro);
+
+                resultado.textContent =
+                    "Ocorreu um erro durante a análise. Tente novamente.";
+
+                await desligarCamera();
+
+                return;
+
+            } finally {
+
+                analiseEmAndamento = false;
+
+            }
+
+            if (
+                fluxoCamera &&
+                !coletaConcluida &&
+                operacao === operacaoAtual
+            ) {
+
+                temporizador = setTimeout(
+                    () => detectarRosto(operacao),
+                    INTERVALO_LEITURAS
+                );
+
+            }
+        }
+
+        botaoIniciar.addEventListener("click", async () => {
+
+            operacaoAtual++;
+
+            const operacao = operacaoAtual;
+
+            leiturasIdade = [];
+            coletaConcluida = false;
+            analiseEmAndamento = false;
+
+            leiturasElemento.textContent = "Leituras: 0/10";
+
+            resultado.textContent = "Carregando modelos...";
+
+            botaoIniciar.disabled = true;
+
+            try {
+
+                await faceapi.nets.tinyFaceDetector.loadFromUri(
+                    "./modelos/idade"
+                );
+
+                await faceapi.nets.ageGenderNet.loadFromUri(
+                    "./modelos/idade"
+                );
+
+                resultado.textContent =
+                    "Aguardando autorização da câmera...";
+
+                fluxoCamera = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: "user"
+                    },
+                    audio: false
+                });
+
+                if (operacao !== operacaoAtual) {
+                    fluxoCamera.getTracks().forEach(track => track.stop());
+                    fluxoCamera = null;
+                    return;
+                }
+
+                camera.srcObject = fluxoCamera;
+
+                await new Promise(resolve => {
+                    camera.onloadedmetadata = resolve;
+                });
+
+                await camera.play();
+
+                botaoParar.disabled = false;
+
+                resultado.textContent = "Procurando rosto...";
+
+                detectarRosto(operacao);
+
+            } catch (erro) {
+
+                console.error(erro);
+
+                resultado.textContent =
+                    "Não foi possível iniciar a verificação. Confira a câmera e tente novamente.";
+
+                await desligarCamera();
+
+            }
+
+        });
+
+        botaoParar.addEventListener("click", async () => {
+
+            operacaoAtual++;
+
+            coletaConcluida = true;
+
+            await desligarCamera();
+
+            resultado.textContent = "Verificação cancelada.";
+
+        });
+
+    </script>
+
+</body>
+
+</html>
+
